@@ -69,6 +69,14 @@ open class GenerateJooqClassesTask : DefaultTask() {
     fun getJdbcUrlQueryParams() = getJdbc().urlQueryParams
 
     @Input
+    fun getDbName() = getDb().name
+
+    // The JDBC configuration includes driver and custom generator artifacts.
+    // Their contents affect generation, not just the configured driver name.
+    @Classpath
+    fun getJdbcClasspath() = project.configurations.getByName("jdbc")
+
+    @Input
     fun getDbUsername() = getDb().username
 
     @Input
