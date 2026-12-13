@@ -127,19 +127,20 @@ open class GenerateJooqClassesTask : DefaultTask() {
     fun generateClasses() {
         val image = getImage()
         val db = getDb()
-        val jdbcAwareClassLoader = buildJdbcArtifactsAwareClassLoader()
-        val docker = Docker(
-            image.getImageName(),
-            image.envVars,
-            db.port to db.exposedPort,
-            image.getReadinessCommand(),
-            DatabaseHostResolver(db.hostOverride),
-            image.containerName,
-            project.gradle.startParameter.isOffline)
-        docker.use {
-            it.runInContainer {
-                migrateDb(jdbcAwareClassLoader, this)
-                generateJooqClasses(jdbcAwareClassLoader, this)
+        withJdbcArtifactsClassLoader(resolveJdbcArtifacts(), project.buildscript.classLoader) { jdbcAwareClassLoader ->
+            val docker = Docker(
+                image.getImageName(),
+                image.envVars,
+                db.port to db.exposedPort,
+                image.getReadinessCommand(),
+                DatabaseHostResolver(db.hostOverride),
+                image.containerName,
+                project.gradle.startParameter.isOffline)
+            docker.use {
+                it.runInContainer {
+                    migrateDb(jdbcAwareClassLoader, this)
+                    generateJooqClasses(jdbcAwareClassLoader, this)
+                }
             }
         }
     }
@@ -216,10 +217,6 @@ open class GenerateJooqClassesTask : DefaultTask() {
                 .joinToString("|")
     }
 
-    private fun buildJdbcArtifactsAwareClassLoader(): ClassLoader {
-        return URLClassLoader(resolveJdbcArtifacts(), project.buildscript.classLoader)
-    }
-
     @Throws(IOException::class)
     private fun resolveJdbcArtifacts(): Array<URL> {
         return project.configurations.getByName("jdbc").resolvedConfiguration.resolvedArtifacts.map {
@@ -227,3 +224,10 @@ open class GenerateJooqClassesTask : DefaultTask() {
         }.toTypedArray()
     }
 }
+
+/** The task owns only the child loader; its buildscript parent remains open. */
+internal fun <T> withJdbcArtifactsClassLoader(
+    urls: Array<URL>,
+    parent: ClassLoader,
+    action: (URLClassLoader) -> T
+): T = URLClassLoader(urls, parent).use(action)
