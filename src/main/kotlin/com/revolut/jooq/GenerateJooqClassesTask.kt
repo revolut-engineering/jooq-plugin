@@ -123,8 +123,41 @@ open class GenerateJooqClassesTask : DefaultTask() {
         }
     }
 
+    @get:Optional
+    @get:OutputFile
+    val diagnosticsReport = project.objects.fileProperty()
+
+    init {
+        // Timings describe this execution, never a previous cached build.
+        outputs.upToDateWhen { !diagnosticsReport.isPresent }
+        outputs.doNotCacheIf("Execution diagnostics enabled") { diagnosticsReport.isPresent }
+    }
+
     @TaskAction
     fun generateClasses() {
+        val report = diagnosticsReport.orNull?.asFile?.let(::GenerationDiagnostics)
+        if (report == null) {
+            runGeneration(null)
+            return
+        }
+        try {
+            runGeneration(report)
+        } catch (failure: Throwable) {
+            try {
+                report.write(false)
+            } catch (reportFailure: Exception) {
+                failure.addSuppressed(reportFailure)
+            }
+            throw failure
+        }
+        report.write(true)
+    }
+
+    private fun runGeneration(report: GenerationDiagnostics?) {
+        fun <T> stage(stage: GenerationDiagnostics.Stage, operation: () -> T): T =
+            if (report == null) operation() else report.measure(stage, operation)
+
+        stage(GenerationDiagnostics.Stage.DATABASE_LIFECYCLE) {
         val image = getImage()
         val db = getDb()
         val jdbcAwareClassLoader = buildJdbcArtifactsAwareClassLoader()
@@ -138,9 +171,15 @@ open class GenerateJooqClassesTask : DefaultTask() {
             project.gradle.startParameter.isOffline)
         docker.use {
             it.runInContainer {
-                migrateDb(jdbcAwareClassLoader, this)
-                generateJooqClasses(jdbcAwareClassLoader, this)
+                val host = this
+                stage(GenerationDiagnostics.Stage.MIGRATION) {
+                    migrateDb(jdbcAwareClassLoader, host)
+                }
+                stage(GenerationDiagnostics.Stage.GENERATION) {
+                    generateJooqClasses(jdbcAwareClassLoader, host)
+                }
             }
+        }
         }
     }
 
