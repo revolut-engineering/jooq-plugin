@@ -165,20 +165,22 @@ open class GenerateJooqClassesTask : DefaultTask() {
         project.delete(outputDirectory)
         val db = getDb()
         val jdbc = getJdbc()
-        FlywaySchemaVersionProvider.setup(defaultFlywaySchema(), flywayTableName())
-        SchemaPackageRenameGeneratorStrategy.schemaToPackageMapping.set(schemaToPackageMapping.toMap())
-        val generator = generatorConfig.get()
-        excludeFlywaySchemaIfNeeded(generator)
-        val tool = GenerationTool()
-        tool.setClassLoader(jdbcAwareClassLoader)
-        tool.run(Configuration()
-                .withLogging(Logging.DEBUG)
-                .withJdbc(Jdbc()
-                        .withDriver(jdbc.driverClassName)
-                        .withUrl(db.getUrl(dbHost))
-                        .withUser(db.username)
-                        .withPassword(db.password))
-                .withGenerator(generator))
+        FlywaySchemaVersionProvider.withConfiguration(defaultFlywaySchema(), flywayTableName()) {
+            SchemaPackageRenameGeneratorStrategy.withMapping(schemaToPackageMapping) {
+                val generator = generatorConfig.get()
+                excludeFlywaySchemaIfNeeded(generator)
+                val tool = GenerationTool()
+                tool.setClassLoader(jdbcAwareClassLoader)
+                tool.run(Configuration()
+                        .withLogging(Logging.DEBUG)
+                        .withJdbc(Jdbc()
+                                .withDriver(jdbc.driverClassName)
+                                .withUrl(db.getUrl(dbHost))
+                                .withUser(db.username)
+                                .withPassword(db.password))
+                        .withGenerator(generator))
+            }
+        }
     }
 
     private fun prepareGeneratorConfig(): Generator {

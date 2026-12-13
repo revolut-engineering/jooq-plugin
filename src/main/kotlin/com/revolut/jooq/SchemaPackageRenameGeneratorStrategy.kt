@@ -8,6 +8,17 @@ import org.jooq.meta.SchemaDefinition
 class SchemaPackageRenameGeneratorStrategy : DefaultGeneratorStrategy() {
     companion object {
         val schemaToPackageMapping: ThreadLocal<Map<String, String>> = ThreadLocal.withInitial { emptyMap() }
+
+        internal fun <T> withMapping(mapping: Map<String, String>, action: () -> T): T {
+            val previous = schemaToPackageMapping.get()
+            schemaToPackageMapping.set(mapping.toMap())
+            try {
+                return action()
+            } finally {
+                if (previous.isEmpty()) schemaToPackageMapping.remove()
+                else schemaToPackageMapping.set(previous)
+            }
+        }
     }
 
     override fun getJavaIdentifier(definition: Definition?): String {
